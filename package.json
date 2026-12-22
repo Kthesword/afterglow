@@ -1,0 +1,20 @@
+{
+  "name": "afterglow",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "dev": "vite",
+    "dev:api": "wrangler dev -c worker/wrangler.jsonc --port 8787",
+    "db:local": "wrangler d1 migrations apply afterglow --local -c worker/wrangler.jsonc",
+    "types": "wrangler types worker/worker-configuration.d.ts -c worker/wrangler.jsonc",
+    "check": "npm run types && tsc -p tsconfig.json && tsc -p worker/tsconfig.json",
+    "test": "vitest run",
+    "test:api": "vitest run -c worker/vitest.config.ts",
+    "test:e2e": "playwright test",
+    "build": "vite build",
+    "preview": "vite preview"
+  }
+}
