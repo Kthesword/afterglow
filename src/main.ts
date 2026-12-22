@@ -79,7 +79,7 @@ petals.forEach((petal, pad) => {
 
 // ---------- Game view ----------
 
-const CORE: Record<Phase, string> = { home: '', loading: '', watch: 'Watch', play: 'Your turn', over: 'Play again' };
+const CORE: Record<Phase, string> = { home: '', loading: '', watch: 'Watch', play: 'Your turn', over: 'Again' };
 
 function showCore(phase: Phase, run: Run | null): void {
   const playing = phase === 'watch' || phase === 'play';
@@ -88,7 +88,7 @@ function showCore(phase: Phase, run: Run | null): void {
   $('core-sub').textContent = CORE[phase];
   core.setAttribute('aria-disabled', String(playing || phase === 'loading'));
   core.setAttribute('aria-label', playing ? `Round ${run!.round}. ${CORE[phase]}` :
-    phase === 'over' ? `Score ${run!.score}. Play again` : phase === 'loading' ? 'Getting ready' : 'Start');
+    phase === 'over' ? `Score ${run!.score}. Again` : phase === 'loading' ? 'Getting ready' : 'Start');
 }
 
 const view: View = {

@@ -49,6 +49,12 @@ test('everything fits and is easy to hit', async ({ page }) => {
   const modes = (await page.locator('#modes').boundingBox())!;
   expect(flower.y + flower.height).toBeLessThanOrEqual(height + 1);
   expect(modes.y + modes.height).toBeLessThanOrEqual(height + 1);
+  const width = page.viewportSize()!.width;
+  const panel = (await page.locator('.panel').boundingBox())!;
+  if (width < 600) expect(Math.abs(panel.x - (width - panel.x - panel.width))).toBeLessThanOrEqual(1);
+  for (const id of ['#core', '#modes']) {
+    expect(await page.locator(id).evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
+  }
   for (const button of await page.locator('button:visible, .modes label:visible').all()) {
     const box = (await button.boundingBox())!;
     expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(43.5);
