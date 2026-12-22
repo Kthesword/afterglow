@@ -7,3 +7,5 @@ test-results
 playwright-report
 *.log
 worker/worker-configuration.d.ts
+dist-worker
+worker/wrangler.e2e.jsonc

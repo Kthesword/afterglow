@@ -14,7 +14,7 @@
     {
       "binding": "DB",
       "database_name": "afterglow",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "3b0c2215-bbcb-4e1e-8fc2-1b90503f37ef",
       "migrations_dir": "migrations"
     }
   ],

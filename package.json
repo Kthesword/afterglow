@@ -17,7 +17,8 @@
     "test:api": "vitest run -c worker/vitest.config.ts",
     "test:e2e": "playwright test",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "icons": "node scripts/icons.ts"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
