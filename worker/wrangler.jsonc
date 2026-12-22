@@ -1,0 +1,36 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "afterglow-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-22",
+  "workers_dev": true,
+  "preview_urls": false,
+  "vars": {
+    "GAME_URL": "https://kthesword.github.io/afterglow/",
+    // Any localhost port is also allowed, for development.
+    "ALLOWED_ORIGINS": "https://kthesword.github.io"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "afterglow",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "durable_objects": {
+    "bindings": [{ "name": "PRESENCE", "class_name": "Presence" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Presence"] }],
+  "ratelimits": [
+    { "name": "REQUEST_LIMIT", "namespace_id": "7301", "simple": { "limit": 120, "period": 60 } },
+    { "name": "SIGNUP_LIMIT", "namespace_id": "7302", "simple": { "limit": 10, "period": 60 } }
+  ],
+  // Clears runs that were started and never finished.
+  "triggers": { "crons": ["17 3 * * *"] },
+  "observability": {
+    "enabled": true,
+    "logs": { "enabled": true, "head_sampling_rate": 1 },
+    "traces": { "enabled": true, "head_sampling_rate": 0.05 }
+  }
+}
