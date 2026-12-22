@@ -276,7 +276,8 @@ kbd {
 
 .calm .sky i { display: none; }
 .calm .flower.wrong, .calm .core, .calm dialog[open] { animation: none; }
-.calm .petal-body { transition: none; }
+.calm :is(.petal-body, .core, .modes span, .switch input) { transition: none; }
+.calm .switch input::before { transition: none; }
 .calm .petal.on .petal-body { transform: none; }
 
 @media (forced-colors: active) {
