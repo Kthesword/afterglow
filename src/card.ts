@@ -12,7 +12,11 @@ export interface Result { mode: Mode; score: number; perfect: boolean; day: Date
 
 /** Draws a finished run as a square PNG: the flower fully lit, with the score at its centre. */
 export async function drawCard({ mode, score, perfect, day }: Result): Promise<Blob> {
-  await Promise.all([600, 750].map((weight) => document.fonts.load(`${weight} 40px ${FONT}`)));
+  // A slow font must not hold up sharing: the system font is a fine stand-in.
+  await Promise.race([
+    Promise.all([600, 750].map((weight) => document.fonts.load(`${weight} 40px ${FONT}`))),
+    new Promise((resolve) => setTimeout(resolve, 1000)),
+  ]);
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = SIZE;
   const c = canvas.getContext('2d')!;
@@ -81,7 +85,7 @@ export async function drawCard({ mode, score, perfect, day }: Result): Promise<B
   write(perfect ? 'A perfect run!' : score === 0 ? 'How far can you get?' : 'Can you beat that?', MARGIN, 1012, 40, 750, 'left');
   write(GAME_URL.replace(/^https:\/\/|\/$/g, ''), SIZE - MARGIN, 1010, 32, 600, 'right');
 
-  return new Promise((resolve, reject) => {
-    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('The picture could not be made'))), 'image/png');
-  });
+  // canvas.toBlob waits for the browser to be idle, which can take seconds. This does not wait.
+  const bytes = atob(canvas.toDataURL('image/png').split(',')[1]!);
+  return new Blob([Uint8Array.from(bytes, (byte) => byte.charCodeAt(0))], { type: 'image/png' });
 }

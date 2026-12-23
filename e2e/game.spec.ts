@@ -97,6 +97,7 @@ test('passes automated accessibility checks on every screen', async ({ page }, i
   await check();
   await page.locator('#share').click();
   await expect(page.locator('#share-dialog')).toBeVisible();
+  await expect(page.locator('#share-image')).toHaveJSProperty('naturalWidth', 1080);
   await noSidewaysScroll(page);
   await check();
 });
