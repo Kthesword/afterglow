@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { begin, clearRounds, miss, myTurn, petal, press } from './helpers';
 
@@ -123,28 +124,47 @@ test('remembers settings, renames and deletes the player', async ({ page }) => {
   expect(await page.evaluate(() => JSON.parse(localStorage.afterglow).token)).toBeNull();
 });
 
-test('shares a result with the link to the game', async ({ page, context }) => {
+const LINK = 'https://kthesword.github.io/afterglow/';
+
+test('shares an image and a caption with the link to the game', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.goto('/');
   const run = await begin(page);
   await clearRounds(page, run, 2, press(page));
   await page.locator('#end').click();
   await page.locator('#share').click();
-  const message = 'I cleared 2 rounds of Afterglow. Can you beat that? https://kthesword.github.io/afterglow/';
-  await expect(page.locator('#share-text')).toHaveValue(message);
+
+  const caption = page.locator('#share-text');
+  await expect(caption).toHaveValue(`I cleared 2 rounds of Afterglow. Can you beat that? ${LINK}`);
+  await expect(page.locator('#share-image')).toHaveJSProperty('naturalWidth', 1080);
+
+  const download = page.waitForEvent('download');
+  await page.locator('#share-save').click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe('afterglow-2.png');
+  expect(readFileSync(await file.path()).subarray(1, 4).toString()).toBe('PNG');
+
+  await page.locator('#share-copy-image').click();
+  await expect(page.locator('#share-status')).toContainText('Image copied');
+  expect(await page.evaluate(async () => (await navigator.clipboard.read())[0]!.types)).toContain('image/png');
+
+  const own = `Beat this & win! ${LINK}`;
+  await caption.fill(own);
   await page.locator('#share-copy').click();
-  await expect(page.locator('#share-status')).toContainText('Copied');
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(message);
-  const target = async (id: string) => new URL((await page.locator(id).getAttribute('href'))!);
-  expect((await target('#share-whatsapp')).searchParams.get('text')).toBe(message);
-  expect((await target('#share-x')).searchParams.get('url')).toBe('https://kthesword.github.io/afterglow/');
-  expect((await target('#share-facebook')).searchParams.get('u')).toBe('https://kthesword.github.io/afterglow/');
-  expect((await target('#share-email')).searchParams.get('body')).toBe(message);
+  await expect(page.locator('#share-status')).toContainText('Caption copied');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(own);
+  const target = async (id: string) => new URL((await page.locator(id).getAttribute('href'))!).searchParams;
+  expect((await target('#share-whatsapp')).get('text')).toBe(own);
+  expect((await target('#share-x')).get('text')).toBe(own);
+  expect((await target('#share-facebook')).get('u')).toBe(LINK);
+  expect((await target('#share-email')).get('body')).toBe(own);
 });
 
-test('can still share when the browser blocks the clipboard', async ({ page }) => {
+test('explains what to do when the browser blocks the clipboard', async ({ page }) => {
   await page.addInitScript(() => {
-    navigator.clipboard.writeText = () => Promise.reject(new DOMException('Blocked', 'NotAllowedError'));
+    const blocked = () => Promise.reject(new DOMException('Blocked', 'NotAllowedError'));
+    navigator.clipboard.writeText = blocked;
+    navigator.clipboard.write = blocked;
     document.execCommand = () => false;
   });
   await page.goto('/');
@@ -152,20 +172,21 @@ test('can still share when the browser blocks the clipboard', async ({ page }) =
   await myTurn(page);
   await page.locator('#end').click();
   await page.locator('#share').click();
+  await page.locator('#share-copy-image').click();
+  await expect(page.locator('#share-status')).toContainText('Use Save image');
   await page.locator('#share-copy').click();
-  await expect(page.locator('#share-status')).toContainText('The message is selected');
-  expect(await page.evaluate(() => getSelection()!.toString())).toContain('https://kthesword.github.io/afterglow/');
+  await expect(page.locator('#share-status')).toContainText('The caption is selected');
 });
 
-test('uses the share menu of a phone, and the share window if that fails', async ({ page }) => {
+test('hands the image and caption to the share menu of the device', async ({ page }) => {
   await page.addInitScript(() => {
-    const real = window.matchMedia.bind(window);
-    window.matchMedia = (query) => query === '(pointer: coarse)' ? { matches: true } as MediaQueryList : real(query);
-    const w = window as unknown as { shared: ShareData[]; broken: boolean };
+    const w = window as unknown as { shared: unknown[]; fail: string };
     w.shared = [];
+    navigator.canShare = () => true;
     navigator.share = async (data) => {
-      if (w.broken) throw new DOMException('Blocked', 'NotAllowedError');
-      w.shared.push(data!);
+      if (w.fail) throw new DOMException('No', w.fail);
+      const file = data!.files![0]!;
+      w.shared.push({ text: data!.text, name: file.name, type: file.type, big: file.size > 10_000 });
     };
   });
   await page.goto('/');
@@ -173,11 +194,19 @@ test('uses the share menu of a phone, and the share window if that fails', async
   await myTurn(page);
   await page.locator('#end').click();
   await page.locator('#share').click();
-  expect(await page.evaluate(() => (window as unknown as { shared: ShareData[] }).shared[0]!.url)).toBe('https://kthesword.github.io/afterglow/');
-  await expect(page.locator('#share-dialog')).toBeHidden();
-  await page.evaluate(() => { (window as unknown as { broken: boolean }).broken = true; });
-  await page.locator('#share').click();
-  await expect(page.locator('#share-dialog')).toBeVisible();
+  await page.locator('#share-text').fill(`My caption ${LINK}`);
+  const send = page.locator('#share-native');
+  await expect(send).toHaveText('Share image and caption');
+  await send.click();
+  expect(await page.evaluate(() => (window as unknown as { shared: unknown[] }).shared))
+    .toEqual([{ text: `My caption ${LINK}`, name: 'afterglow-0.png', type: 'image/png', big: true }]);
+  const fail = (name: string) => page.evaluate((value) => { (window as unknown as { fail: string }).fail = value; }, name);
+  await fail('AbortError');
+  await send.click();
+  await expect(page.locator('#share-status')).toBeEmpty();
+  await fail('NotAllowedError');
+  await send.click();
+  await expect(page.locator('#share-status')).toContainText('Sharing is blocked here');
 });
 
 test('recovers when the server no longer knows the player', async ({ page }) => {

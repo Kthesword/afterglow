@@ -129,9 +129,18 @@
 
     <dialog id="share-dialog" aria-labelledby="share-title">
       <header><h2 id="share-title">Share your result</h2><button class="icon" data-close type="button" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg></button></header>
-      <textarea class="share-text" id="share-text" rows="5" readonly aria-label="Message to share"></textarea>
-      <button class="text-button primary" id="share-copy" type="button" autofocus>Copy message and link</button>
+      <div class="share-picture" id="share-picture"><img id="share-image" width="1080" height="1080" alt="" /></div>
+      <label class="share-label" for="share-text">Caption</label>
+      <textarea class="share-text" id="share-text" rows="4" maxlength="500"></textarea>
+      <button class="text-button primary" id="share-native" type="button" autofocus hidden>Share image and caption</button>
+      <div class="share-links" id="share-files">
+        <button class="text-button" id="share-copy-image" type="button" autofocus>Copy image</button>
+        <a class="text-button" id="share-save">Save image</a>
+      </div>
+      <button class="text-button wide" id="share-copy" type="button">Copy caption</button>
       <p class="share-status" id="share-status" role="status"></p>
+      <h3>Post it on</h3>
+      <p class="share-hint">These open with the link. Add the image yourself after copying or saving it.</p>
       <div class="share-links">
         <a class="text-button" id="share-whatsapp" target="_blank" rel="noopener noreferrer">WhatsApp</a>
         <a class="text-button" id="share-x" target="_blank" rel="noopener noreferrer">X</a>

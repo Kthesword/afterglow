@@ -214,13 +214,19 @@ kbd {
 .switch input:checked::before { translate: 1.25rem; background: var(--ink); }
 #install { margin-top: 0.75rem; }
 
+.share-picture { display: grid; place-items: center; margin-bottom: 0.75rem; }
+.share-picture img { width: min(100%, 38dvh); height: auto; border-radius: 0.9rem; border: 1px solid var(--line); }
+.share-label { display: block; font-weight: 600; margin-bottom: 0.3rem; }
+.share-hint { font-size: 0.9375rem; margin-bottom: 0.6rem; }
 .share-text {
   display: block; width: 100%; field-sizing: content; padding: 0.75rem 0.9rem; resize: none; font: inherit; line-height: 1.45;
   color: var(--text); background: var(--ink); border: 1px solid #8a80a6; border-radius: 0.75rem;
 }
+.text-button.wide { width: 100%; }
 .text-button.primary { width: 100%; margin-top: 0.75rem; background: var(--text); color: var(--ink); border-color: var(--text); }
 .share-status { min-height: 1.5em; margin: 0.5rem 0; text-align: center; font-size: 0.9375rem; }
 .share-links { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
+#share-files { margin: 0.75rem 0 0.5rem; }
 a.text-button { color: var(--text); display: grid; place-items: center; text-decoration: none; }
 @media (hover: hover) { .text-button.primary:hover { background: var(--warm); border-color: var(--warm); } }
 

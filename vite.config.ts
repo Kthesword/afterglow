@@ -7,7 +7,7 @@ const API = process.env.VITE_API_URL ?? 'https://afterglow-api.kthesword.workers
 /** Limits the published page to its own files and the game server. */
 function contentSecurityPolicy(): Plugin {
   const policy = [
-    "default-src 'self'", "img-src 'self' data:", "style-src 'self' 'unsafe-inline'", "object-src 'none'", "base-uri 'none'",
+    "default-src 'self'", "img-src 'self' data: blob:", "style-src 'self' 'unsafe-inline'", "object-src 'none'", "base-uri 'none'",
     `connect-src 'self' ${API} ${API.replace(/^http/, 'ws')}`,
   ].join('; ');
   return {

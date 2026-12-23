@@ -5,6 +5,7 @@ import type { Mode, Run } from '../shared/engine';
 import { MAX_ROUNDS, isMode } from '../shared/engine';
 import * as api from './api';
 import { Sound } from './audio';
+import { GAME_URL, drawCard } from './card';
 import { Game, type Outcome, type Phase, type View } from './game';
 import { PETALS, drawFlower } from './petals';
 import { save, saved } from './storage';
@@ -195,58 +196,94 @@ $('end').addEventListener('click', () => {
   core.focus();
 });
 
-const GAME_URL = 'https://kthesword.github.io/afterglow/';
 const shareDialog = $<HTMLDialogElement>('share-dialog');
-const shareText = $<HTMLTextAreaElement>('share-text');
-const copy = $<HTMLButtonElement>('share-copy');
+const caption = $<HTMLTextAreaElement>('share-text');
+const picture = $<HTMLImageElement>('share-image');
+const nativeShare = $<HTMLButtonElement>('share-native');
+const saveLink = $<HTMLAnchorElement>('share-save');
+const shareStatus = (text: string) => {
+  $('share-status').textContent = text;
+  if (text) $('share-status').scrollIntoView({ block: 'nearest' });
+};
+let card: File | null = null;
 
-function resultText({ mode, score, perfect }: Outcome): string {
-  const where = mode === 'daily' ? `Afterglow's daily challenge for ${new Date().toISOString().slice(0, 10)}` : 'Afterglow';
+function resultText({ mode, score, perfect }: Outcome, day: Date): string {
+  const where = mode === 'daily' ? `Afterglow's daily challenge for ${day.toISOString().slice(0, 10)}` : 'Afterglow';
   if (score === 0) return `I just played ${where}, a glowing memory game. How far can you get?`;
   return perfect ? `I cleared all ${score} rounds of ${where}. Perfect run!` : `I cleared ${rounds(score)} of ${where}. Can you beat that?`;
 }
 
-function openShareDialog(text: string): void {
-  const message = `${text} ${GAME_URL}`;
-  const to = (base: string, query: Record<string, string>) =>
-    `${base}?${Object.entries(query).map(([key, value]) => `${key}=${encodeURIComponent(value)}`).join('&')}`;
-  shareText.value = message;
-  $<HTMLAnchorElement>('share-whatsapp').href = to('https://wa.me/', { text: message });
-  $<HTMLAnchorElement>('share-x').href = to('https://x.com/intent/post', { text, url: GAME_URL });
-  $<HTMLAnchorElement>('share-facebook').href = to('https://www.facebook.com/sharer/sharer.php', { u: GAME_URL });
-  $<HTMLAnchorElement>('share-email').href = to('mailto:', { subject: 'Can you beat my Afterglow score?', body: message });
-  $('share-status').textContent = '';
-  shareDialog.showModal();
+/** Keeps the links to other sites in step with the caption the player is editing. */
+function linkCaption(): void {
+  const text = encodeURIComponent(caption.value);
+  $<HTMLAnchorElement>('share-whatsapp').href = `https://wa.me/?text=${text}`;
+  $<HTMLAnchorElement>('share-x').href = `https://x.com/intent/post?text=${text}`;
+  $<HTMLAnchorElement>('share-facebook').href = `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(GAME_URL)}`;
+  $<HTMLAnchorElement>('share-email').href = `mailto:?subject=${encodeURIComponent('Can you beat my Afterglow score?')}&body=${text}`;
 }
+caption.addEventListener('input', linkCaption);
 
 $('share').addEventListener('click', async () => {
-  if (!outcome) return;
-  const text = resultText(outcome);
-  // Phones and tablets have a good share menu of their own. Elsewhere it is missing or unreliable.
-  if (navigator.share && matchMedia('(pointer: coarse)').matches) {
-    try {
-      await navigator.share({ text, url: GAME_URL });
-      return;
-    } catch (error) {
-      if ((error as Error).name === 'AbortError') return;
-    }
+  if (!outcome || shareDialog.open) return;
+  const finished = outcome;
+  const day = new Date();
+  try {
+    card = new File([await drawCard({ ...finished, day })], `afterglow-${finished.score}.png`, { type: 'image/png' });
+  } catch {
+    card = null;
   }
-  openShareDialog(text);
+  if (outcome !== finished || game.phase !== 'over' || shareDialog.open) return;
+  if (picture.src) URL.revokeObjectURL(picture.src);
+  picture.removeAttribute('src');
+  $('share-picture').hidden = !card;
+  $('share-files').hidden = !card;
+  if (card) {
+    picture.src = saveLink.href = URL.createObjectURL(card);
+    picture.alt = `Afterglow result: ${rounds(finished.score)}`;
+    saveLink.download = card.name;
+  }
+  const withPicture = !!card && !!navigator.canShare?.({ files: [card] });
+  nativeShare.hidden = !navigator.share;
+  nativeShare.textContent = withPicture ? 'Share image and caption' : 'Share caption';
+  caption.value = `${resultText(finished, day)} ${GAME_URL}`;
+  linkCaption();
+  shareStatus('');
+  shareDialog.showModal();
 });
 
-copy.addEventListener('click', async () => {
+nativeShare.addEventListener('click', async () => {
+  const files = card && navigator.canShare?.({ files: [card] }) ? { files: [card] } : {};
+  try {
+    await navigator.share({ ...files, text: caption.value });
+  } catch (error) {
+    if ((error as Error).name !== 'AbortError') shareStatus('Sharing is blocked here. Save the image and copy the caption instead.');
+  }
+});
+
+$('share-copy-image').addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': card! })]);
+    shareStatus('Image copied. Paste it into your post.');
+  } catch {
+    shareStatus('This browser blocks copying images. Use Save image instead.');
+  }
+});
+
+saveLink.addEventListener('click', () => shareStatus('Image saved to your downloads.'));
+
+$('share-copy').addEventListener('click', async (event) => {
   let copied = false;
   try {
-    await navigator.clipboard.writeText(shareText.value);
+    await navigator.clipboard.writeText(caption.value);
     copied = true;
   } catch {
     // Some browsers block the clipboard API but still allow copying selected text.
-    shareText.focus();
-    shareText.select();
+    caption.focus();
+    caption.select();
     copied = document.execCommand('copy');
   }
-  if (copied) copy.focus();
-  $('share-status').textContent = copied ? 'Copied. Paste it anywhere.' : 'This browser blocks copying. The message is selected, so you can copy it yourself.';
+  if (copied) (event.target as HTMLElement).focus();
+  shareStatus(copied ? 'Caption copied.' : 'This browser blocks copying. The caption is selected, so you can copy it yourself.');
 });
 
 addEventListener('keydown', (event) => {

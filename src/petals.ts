@@ -26,7 +26,7 @@ export const PETALS: readonly PetalStyle[] = [
     symbol: 'M12 21c-4 0-6.5-2.7-6.5-6.3C5.5 10.5 10 8.5 10.5 3c4.5 2 8 6.5 8 11.5 0 3.8-2.5 6.5-6.5 6.5Z' },
 ];
 
-const SHAPE =
+export const SHAPE =
   'M0-66C20-66 29-74 39-91L66-136C85-170 50-196 0-196S-85-170-66-136L-39-91C-29-74-20-66 0-66Z';
 const SVG = 'http://www.w3.org/2000/svg';
 
