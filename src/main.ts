@@ -195,25 +195,58 @@ $('end').addEventListener('click', () => {
   core.focus();
 });
 
-const share = $<HTMLButtonElement>('share');
-share.addEventListener('click', async () => {
+const GAME_URL = 'https://kthesword.github.io/afterglow/';
+const shareDialog = $<HTMLDialogElement>('share-dialog');
+const shareText = $<HTMLTextAreaElement>('share-text');
+const copy = $<HTMLButtonElement>('share-copy');
+
+function resultText({ mode, score, perfect }: Outcome): string {
+  const where = mode === 'daily' ? `Afterglow's daily challenge for ${new Date().toISOString().slice(0, 10)}` : 'Afterglow';
+  if (score === 0) return `I just played ${where}, a glowing memory game. How far can you get?`;
+  return perfect ? `I cleared all ${score} rounds of ${where}. Perfect run!` : `I cleared ${rounds(score)} of ${where}. Can you beat that?`;
+}
+
+function openShareDialog(text: string): void {
+  const message = `${text} ${GAME_URL}`;
+  const to = (base: string, query: Record<string, string>) =>
+    `${base}?${Object.entries(query).map(([key, value]) => `${key}=${encodeURIComponent(value)}`).join('&')}`;
+  shareText.value = message;
+  $<HTMLAnchorElement>('share-whatsapp').href = to('https://wa.me/', { text: message });
+  $<HTMLAnchorElement>('share-x').href = to('https://x.com/intent/post', { text, url: GAME_URL });
+  $<HTMLAnchorElement>('share-facebook').href = to('https://www.facebook.com/sharer/sharer.php', { u: GAME_URL });
+  $<HTMLAnchorElement>('share-email').href = to('mailto:', { subject: 'Can you beat my Afterglow score?', body: message });
+  $('share-status').textContent = '';
+  shareDialog.showModal();
+}
+
+$('share').addEventListener('click', async () => {
   if (!outcome) return;
-  const day = outcome.mode === 'daily' ? ` in the daily challenge for ${new Date().toISOString().slice(0, 10)}` : '';
-  const text = `I cleared ${rounds(outcome.score)} of Afterglow${day}. Can you beat that?`;
-  const url = 'https://kthesword.github.io/afterglow/';
-  try {
-    if (navigator.share) await navigator.share({ text, url });
-    else {
-      await navigator.clipboard.writeText(`${text} ${url}`);
-      share.textContent = 'Copied';
-      announce('Result copied');
-      setTimeout(() => { share.textContent = 'Share result'; }, 2000);
+  const text = resultText(outcome);
+  // Phones and tablets have a good share menu of their own. Elsewhere it is missing or unreliable.
+  if (navigator.share && matchMedia('(pointer: coarse)').matches) {
+    try {
+      await navigator.share({ text, url: GAME_URL });
+      return;
+    } catch (error) {
+      if ((error as Error).name === 'AbortError') return;
     }
-  } catch (error) {
-    if ((error as Error).name === 'AbortError') return;
-    share.textContent = 'Could not share';
-    setTimeout(() => { share.textContent = 'Share result'; }, 2000);
   }
+  openShareDialog(text);
+});
+
+copy.addEventListener('click', async () => {
+  let copied = false;
+  try {
+    await navigator.clipboard.writeText(shareText.value);
+    copied = true;
+  } catch {
+    // Some browsers block the clipboard API but still allow copying selected text.
+    shareText.focus();
+    shareText.select();
+    copied = document.execCommand('copy');
+  }
+  if (copied) copy.focus();
+  $('share-status').textContent = copied ? 'Copied. Paste it anywhere.' : 'This browser blocks copying. The message is selected, so you can copy it yourself.';
 });
 
 addEventListener('keydown', (event) => {
@@ -306,6 +339,8 @@ for (const [button, dialog] of [['open-boards', 'boards'], ['open-settings', 'se
     if (dialog === 'boards') void showBoard();
     else $('settings-error').textContent = '';
   });
+}
+for (const element of document.querySelectorAll('dialog')) {
   element.addEventListener('click', (event) => {
     if (event.target === element || (event.target as Element).closest('[data-close]')) element.close();
   });

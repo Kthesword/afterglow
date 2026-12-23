@@ -87,4 +87,8 @@ test('passes automated accessibility checks on every screen', async ({ page }) =
   await miss(page, run, press(page));
   await expect(page.locator('#share')).toBeVisible();
   await check();
+  await page.locator('#share').click();
+  await expect(page.locator('#share-dialog')).toBeVisible();
+  await noSidewaysScroll(page);
+  await check();
 });
