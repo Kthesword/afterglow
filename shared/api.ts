@@ -25,6 +25,28 @@ export interface Profile {
   dailyScore: number | null;
   /** All-time position, or null before the first ranked score. */
   rank: number | null;
+  /** Services connected to this player. */
+  connections: Provider[];
+}
+
+export type Provider = 'google' | 'x' | 'facebook' | 'linkedin' | 'telegram';
+export const PROVIDERS: readonly Provider[] = ['google', 'x', 'facebook', 'linkedin', 'telegram'];
+
+/**
+ * connected: the account now belongs to the current player.
+ * signed-in: this browser now plays as the player the account belongs to.
+ * merged: the same, and the results from this browser moved along.
+ */
+export type SignInResult = 'connected' | 'signed-in' | 'merged';
+
+export interface SignedIn {
+  provider: Provider;
+  result: SignInResult;
+  /** A new key for this browser, or null to keep the current one. */
+  token: string | null;
+  profile: Profile;
+  /** The name on the account, if it can be used here. Offered to the player, never applied unasked. */
+  suggestedName: string | null;
 }
 
 export interface NewPlayer {

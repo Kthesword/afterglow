@@ -30,6 +30,7 @@ A pattern-memory game for phone and computer. Watch the petals light up, then pl
 | Player count | Everyone who has started a game, and who played in the last 24 hours |
 | Online now | Live count over WebSockets |
 | Verified scores | The server picks the pattern, then replays your taps with the same rules as the game |
+| Names and accounts | Players can type a name, and connect Google, X, Facebook, LinkedIn or Telegram to play as the same player on every device |
 | Leaderboards | Today, 7 days and all time, one row per player |
 | Daily challenge | A new pattern at midnight UTC, limited to one attempt by the database |
 | Lost connections | Finished runs are kept on the device and handed in later, and never counted twice |
@@ -40,7 +41,7 @@ Score checks reject impossible or invented results. They cannot detect a bot tha
 
 ### Privacy
 
-There are no accounts. A player is a random name and a random key kept in the browser; the server stores only a hash of the key, plus game results. It does not store email, location or IP addresses. "Delete my player" in the settings removes the player and all their runs.
+An account is optional. A player is a name and a random key kept in the browser; the server stores only a hash of the key, plus game results. Connecting an account adds the service's name and the ID it gives us. The server does not store emails, photos, access tokens, locations or IP addresses. Players can disconnect an account or delete everything in "Your player". See the [privacy page](https://kthesword.github.io/afterglow/privacy.html).
 
 ## How it fits together
 
@@ -67,7 +68,13 @@ Requests marked with a key need `Authorization: Bearer <key>`.
 | `POST /api/players` | Creates a player and returns the key |
 | `GET /api/me` (key) | Your record |
 | `DELETE /api/me` (key) | Deletes you and your runs |
-| `POST /api/me/name` (key) | Picks a new random name |
+| `POST /api/me/name` (key) | Saves a name: `{"name": "Ana"}`. Without a body, picks a random one |
+| `DELETE /api/me/connections/:service` (key) | Disconnects an account |
+| `POST /api/me/sign-out` (key) | Forgets this browser's key |
+| `GET /api/auth` | Services that are set up |
+| `POST /api/auth/:service/start` | Starts a sign-in and returns the address to open |
+| `GET /api/auth/:service/callback` | Where the service sends the player back |
+| `POST /api/auth/complete` | Finishes a sign-in in the browser that started it |
 | `POST /api/runs` (key) | Starts a run: `{"mode": "classic"}` |
 | `POST /api/runs/:id/finish` (key) | Hands in the taps: `{"taps": "0314"}` |
 
@@ -98,6 +105,8 @@ npx wrangler login
 npx wrangler d1 migrations apply afterglow --remote -c worker/wrangler.jsonc
 npx wrangler deploy -c worker/wrangler.jsonc
 ```
+
+To switch on sign-in, follow [docs/sign-in.md](docs/sign-in.md).
 
 To run your own copy, create a database with `npx wrangler d1 create afterglow`, then change `database_id`, `GAME_URL` and `ALLOWED_ORIGINS` in `worker/wrangler.jsonc`, and the server address in `src/api.ts` and `vite.config.ts`.
 

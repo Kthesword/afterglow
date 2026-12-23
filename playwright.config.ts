@@ -13,6 +13,9 @@ if (process.env.TEST_WORKER_INDEX === undefined) {
   writeFileSync(config, readFileSync('worker/wrangler.jsonc', 'utf8').replace(/"limit": \d+/g, '"limit": 100000'));
 }
 const data = path.join(tmpdir(), 'afterglow-e2e');
+// Pretend keys, so every sign-in button is shown. No test talks to the real services.
+const keys = ['GOOGLE', 'X', 'FACEBOOK', 'LINKEDIN', 'TELEGRAM']
+  .flatMap((name) => [`--var ${name}_CLIENT_ID:test`, `--var ${name}_CLIENT_SECRET:test`]).join(' ');
 const wrangler = (args: string) => `npx wrangler ${args} -c ${config} --persist-to "${data}"`;
 
 export default defineConfig({
@@ -31,7 +34,7 @@ export default defineConfig({
   ],
   webServer: [
     {
-      command: `${wrangler('d1 migrations apply afterglow --local')} && ${wrangler('dev --port 8787')}`,
+      command: `${wrangler('d1 migrations apply afterglow --local')} && ${wrangler(`dev --port 8787 ${keys}`)}`,
       url: `${API}/api/health`,
       env: { CI: '1', WRANGLER_SEND_METRICS: 'false', WRANGLER_HIDE_BANNER: 'true' },
       timeout: 120_000,

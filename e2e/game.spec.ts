@@ -65,7 +65,7 @@ test('everything fits and is easy to hit', async ({ page }) => {
   }
 });
 
-test('passes automated accessibility checks on every screen', async ({ page }) => {
+test('passes automated accessibility checks on every screen', async ({ page }, info) => {
   const check = async () => {
     const { violations } = await new AxeBuilder({ page }).analyze();
     expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(', ')}`)).toEqual([]);
@@ -79,6 +79,14 @@ test('passes automated accessibility checks on every screen', async ({ page }) =
   await page.keyboard.press('Escape');
   await page.locator('#open-boards').click();
   await expect(page.locator('#board-list')).not.toHaveAttribute('aria-busy');
+  await check();
+  await page.keyboard.press('Escape');
+  await page.locator('#open-player').click();
+  await expect(page.locator('#connections li')).toHaveCount(5);
+  // A full-length name has to be readable while typing.
+  expect((await page.locator('#name').boundingBox())!.width).toBeGreaterThan(150);
+  await page.screenshot({ path: `test-results/shots/${info.project.name}-player.png` });
+  await noSidewaysScroll(page);
   await check();
   await page.keyboard.press('Escape');
   const run = await begin(page);

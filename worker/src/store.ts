@@ -1,9 +1,11 @@
 import type {
-  Board, BoardEntry, FinishedRun, Leaderboard, NewPlayer, Profile, StartedRun, Stats,
+  Board, BoardEntry, FinishedRun, Leaderboard, Profile, Provider, StartedRun, Stats,
 } from '../../shared/api';
 import { type Mode, replay } from '../../shared/engine';
 import { createName } from '../../shared/names';
+import { hash, randomKey } from './crypto';
 import { HttpError } from './http';
+import { acceptName } from './moderation';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -28,14 +30,8 @@ function randomSeed(): number {
   return crypto.getRandomValues(new Uint32Array(1))[0]!;
 }
 
-async function hash(token: string): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
-  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
-}
-
-export async function createPlayer(db: D1Database, now: number): Promise<NewPlayer> {
-  const bytes = crypto.getRandomValues(new Uint8Array(32));
-  const token = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+export async function createPlayer(db: D1Database, now: number): Promise<{ token: string; player: Player }> {
+  const token = randomKey();
   const player: Player = { id: crypto.randomUUID(), name: createName() };
   await db.batch([
     db
@@ -43,7 +39,7 @@ export async function createPlayer(db: D1Database, now: number): Promise<NewPlay
       .bind(player.id, await hash(token), player.name, now, now),
     db.prepare('UPDATE totals SET players = players + 1 WHERE id = 1'),
   ]);
-  return { token, profile: await getProfile(db, player, now) };
+  return { token, player };
 }
 
 export async function authenticate(db: D1Database, request: Request): Promise<Player> {
@@ -51,23 +47,27 @@ export async function authenticate(db: D1Database, request: Request): Promise<Pl
   const player =
     token &&
     (await db
-      .prepare('SELECT id, name FROM players WHERE token_hash = ?')
+      .prepare(`SELECT id, name FROM players
+                WHERE token_hash = ?1 OR id = (SELECT player_id FROM sessions WHERE token_hash = ?1)`)
       .bind(await hash(token))
       .first<Player>());
   if (!player) throw new HttpError(401, 'unknown_player', 'This player is not known here.');
   return player;
 }
 
-export async function renamePlayer(db: D1Database, player: Player, now: number): Promise<Profile> {
-  const name = createName();
+/** Uses the wanted name if it is acceptable, or picks a random one if there is none. */
+export async function renamePlayer(db: D1Database, player: Player, wanted: unknown, now: number): Promise<Profile> {
+  const name = wanted === undefined ? createName() : acceptName(wanted);
   await db.prepare('UPDATE players SET name = ? WHERE id = ?').bind(name, player.id).run();
   return getProfile(db, { ...player, name }, now);
 }
 
-/** Removes the player and every run. Totals are plain counts and stay as they are. */
+/** Removes the player, every run and every connected account. Totals are plain counts and stay as they are. */
 export async function deletePlayer(db: D1Database, player: Player): Promise<void> {
   await db.batch([
     db.prepare('DELETE FROM runs WHERE player_id = ?').bind(player.id),
+    db.prepare('DELETE FROM identities WHERE player_id = ?').bind(player.id),
+    db.prepare('DELETE FROM sessions WHERE player_id = ?').bind(player.id),
     db.prepare('DELETE FROM players WHERE id = ?').bind(player.id),
   ]);
 }
@@ -222,7 +222,7 @@ export async function getLeaderboard(
 
 export async function getProfile(db: D1Database, player: Player, now: number): Promise<Profile> {
   const today = dayOf(now);
-  const [summary, dailies] = await db.batch([
+  const [summary, dailies, identities] = await db.batch([
     db
       .prepare(
         `SELECT COUNT(*) AS games,
@@ -234,6 +234,7 @@ export async function getProfile(db: D1Database, player: Player, now: number): P
     db
       .prepare(`SELECT day, score FROM runs WHERE player_id = ? AND mode = 'daily' ORDER BY day DESC LIMIT 400`)
       .bind(player.id),
+    db.prepare('SELECT provider FROM identities WHERE player_id = ? ORDER BY created_at').bind(player.id),
   ]);
   const totals = summary!.results[0] as { games: number; best: number; average: number };
   const days = dailies!.results as { day: string; score: number | null }[];
@@ -247,6 +248,7 @@ export async function getProfile(db: D1Database, player: Player, now: number): P
     dailyPlayed: todayRun !== undefined,
     dailyScore: todayRun?.score ?? null,
     rank: totals.best > 0 ? await rankOf(db, player.id, 'all', today, now) : null,
+    connections: (identities!.results as { provider: Provider }[]).map((row) => row.provider),
   };
 }
 

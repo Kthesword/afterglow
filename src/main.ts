@@ -8,6 +8,7 @@ import { Sound } from './audio';
 import { GAME_URL, drawCard } from './card';
 import { Game, type Outcome, type Phase, type View } from './game';
 import { PETALS, drawFlower } from './petals';
+import { finishSignIn, setUpPlayer, showPlayer } from './player';
 import { save, saved } from './storage';
 
 const $ = <T extends Element = HTMLElement>(id: string) => document.getElementById(id) as unknown as T;
@@ -348,11 +349,9 @@ function showProfile(next: Profile | null): void {
     saved.best.classic = next.best;
     save();
   }
-  $('player').hidden = !next;
-  $('no-player').hidden = !!next;
+  showPlayer(next);
   $('you').hidden = !next;
   if (next) {
-    $('player-name').textContent = next.name;
     $('you-name').textContent = next.rank ? `${next.name}, number ${number.format(next.rank)} of all time` : next.name;
     $('you-best').textContent = number.format(next.best);
     $('you-average').textContent = number.format(next.average);
@@ -364,7 +363,7 @@ function showProfile(next: Profile | null): void {
 
 api.watchOnline((online) => {
   $('live').hidden = online === null;
-  if (online !== null) $('live-count').textContent = `${compact.format(online)} online`;
+  if (online !== null) $('live-number').textContent = compact.format(online);
 });
 
 // ---------- Dialogs ----------
@@ -374,7 +373,6 @@ for (const [button, dialog] of [['open-boards', 'boards'], ['open-settings', 'se
   $(button).addEventListener('click', () => {
     element.showModal();
     if (dialog === 'boards') void showBoard();
-    else $('settings-error').textContent = '';
   });
 }
 for (const element of document.querySelectorAll('dialog')) {
@@ -452,39 +450,6 @@ $('set-calm').addEventListener('change', (event) => change(() => {
 deviceCalm.addEventListener('change', applySettings);
 $('row-vibration').hidden = !('vibrate' in navigator) || !matchMedia('(pointer: coarse)').matches;
 
-$('rename').addEventListener('click', async () => {
-  try {
-    showProfile(await api.rename());
-  } catch {
-    $('settings-error').textContent = 'The name could not be changed. Check your connection and try again.';
-  }
-});
-
-const forget = $('forget');
-let forgetTimer: ReturnType<typeof setTimeout> | undefined;
-forget.addEventListener('click', async () => {
-  clearTimeout(forgetTimer);
-  if (forget.dataset.sure === undefined) {
-    forget.dataset.sure = '';
-    forget.textContent = 'Delete name and all results?';
-    forgetTimer = setTimeout(resetForget, 5000);
-    return;
-  }
-  resetForget();
-  try {
-    await api.forget();
-    saved.best = { classic: 0, relaxed: 0 };
-    save();
-    showProfile(null);
-  } catch {
-    $('settings-error').textContent = 'Your player could not be deleted. Check your connection and try again.';
-  }
-});
-function resetForget(): void {
-  delete forget.dataset.sure;
-  forget.textContent = 'Delete my player';
-}
-
 // ---------- Install and offline ----------
 
 interface InstallPrompt extends Event { prompt(): Promise<void> }
@@ -509,7 +474,8 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
 
 applySettings();
 setMode(saved.mode);
-void api.deliverPending().then(refresh);
+setUpPlayer(showProfile);
+void api.deliverPending().then(finishSignIn).then(refresh);
 addEventListener('online', () => void api.deliverPending().then(refresh));
 setInterval(() => {
   if (document.visibilityState === 'visible' && !game.active) void refresh();

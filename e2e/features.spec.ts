@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { expect, test } from '@playwright/test';
+import { type Page, expect, test } from '@playwright/test';
 import { begin, clearRounds, miss, myTurn, petal, press } from './helpers';
 
 test.skip(({ viewport }) => viewport!.width !== 1280, 'Behaviour is the same at every size');
@@ -101,27 +101,147 @@ test('shows the pattern again after the page was hidden', async ({ page }) => {
   await clearRounds(page, run, 1, press(page));
 });
 
-test('remembers settings, renames and deletes the player', async ({ page }) => {
+test('remembers settings', async ({ page }) => {
   await page.goto('/');
-  const run = await begin(page);
-  await miss(page, run, press(page));
-  await expect(page.locator('#share')).toBeVisible();
   await page.locator('#open-settings').click();
-  const name = page.locator('#player-name');
-  await expect(name).toHaveText(/^\w+ \w+ \d\d$/);
-  const before = await name.textContent();
-  await page.locator('#rename').click();
-  await expect(name).not.toHaveText(before!);
   await page.locator('#set-sound').click();
   await page.locator('#set-calm').click();
-  await page.locator('#forget').click();
-  await expect(name).toBeVisible();
-  await page.locator('#forget').click();
-  await expect(page.locator('#no-player')).toBeVisible();
   await page.reload();
   await expect(page.locator('#sound')).toHaveAttribute('aria-pressed', 'false');
   await expect(page.locator('html')).toHaveClass(/calm/);
-  expect(await page.evaluate(() => JSON.parse(localStorage.afterglow).token)).toBeNull();
+});
+
+const token = (page: Page) => page.evaluate(() => JSON.parse(localStorage.afterglow ?? '{}').token as string | null);
+
+test('changes the name and deletes the player', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('#open-player').click();
+  const name = page.locator('#name');
+  await expect(name).toHaveValue('');
+  await expect(page.locator('#forget')).toBeHidden();
+
+  // A name can be chosen before the first game.
+  await name.fill('  Zoë   Lima 7 ');
+  await name.press('Enter');
+  await expect(page.locator('#player-status')).toHaveText('You now appear as Zoë Lima 7.');
+  await expect(name).toHaveValue('Zoë Lima 7');
+
+  await name.fill('www.site.com');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.locator('#player-error')).toContainText('Use 2 to 20 letters');
+  await expect(page.locator('#player-status')).toBeHidden();
+  await name.fill('fuck you');
+  await name.press('Enter');
+  await expect(page.locator('#player-error')).toHaveText('Please choose a different name.');
+
+  await page.reload();
+  const run = await begin(page);
+  await clearRounds(page, run, 1, press(page));
+  await miss(page, run, press(page));
+  await expect(page.locator('#share')).toBeVisible();
+  await page.locator('#open-boards').click();
+  await page.locator('#board-tabs label', { hasText: 'All time' }).click();
+  await expect(page.locator('.board li.me')).toContainText('Zoë Lima 7 (you)');
+  await page.keyboard.press('Escape');
+
+  await page.locator('#open-player').click();
+  await expect(name).toHaveValue('Zoë Lima 7');
+  await page.locator('#random-name').click();
+  await expect(name).toHaveValue(/^\w+ \w+ \d\d$/);
+  await page.locator('#forget').click();
+  await expect(page.locator('#forget')).toHaveText('Delete name and all results?');
+  await page.locator('#forget').click();
+  await expect(page.locator('#player-status')).toHaveText('Your player and all results are deleted.');
+  await expect(name).toHaveValue('');
+  expect(await token(page)).toBeNull();
+});
+
+const SERVICES = [
+  ['google', 'accounts.google.com'], ['x', 'x.com'], ['facebook', 'www.facebook.com'],
+  ['linkedin', 'www.linkedin.com'], ['telegram', 'oauth.telegram.org'],
+] as const;
+
+test('opens every service and copes with cancelling there', async ({ page }) => {
+  for (const [provider, host] of SERVICES) {
+    // Stands in for the service: the player presses Cancel.
+    await page.route(`https://${host}/**`, (route) => {
+      const asked = new URL(route.request().url()).searchParams;
+      return route.fulfill({
+        status: 302,
+        headers: { location: `${asked.get('redirect_uri')}?error=access_denied&state=${asked.get('state')}` },
+      });
+    });
+    await page.goto('/');
+    await page.locator('#open-player').click();
+    await page.locator(`[data-provider=${provider}]`).click();
+    await expect(page.locator('#player-status')).toHaveText('Sign-in was cancelled. Nothing was changed.');
+    expect(page.url()).toBe('http://localhost:4173/');
+  }
+});
+
+test('connects an account, offers its name, and disconnects', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('#open-player').click();
+  await page.locator('#random-name').click();
+  await expect(page.locator('#player-status')).toContainText('You now appear as');
+  const own = await token(page);
+
+  // The server's half is covered by worker/test; here its answers are played back.
+  const profile = { name: 'Amber Otter 42', games: 3, best: 7, average: 5, streak: 0, dailyPlayed: false, dailyScore: null, rank: 1 };
+  let connections = ['google'];
+  await page.route('**/api/me', (route) => route.fulfill({ json: { ...profile, connections } }));
+  await page.route('**/api/auth/google/start', (route) => route.fulfill({ json: { url: `http://localhost:4173/?back#signin=${'c'.repeat(64)}` } }));
+  let sent: { code: string; browser: string } | null = null;
+  await page.route('**/api/auth/complete', (route) => {
+    sent = route.request().postDataJSON();
+    return route.fulfill({ json: { provider: 'google', result: 'connected', token: null, suggestedName: 'Ana Lima', profile: { ...profile, connections } } });
+  });
+  await page.locator('[data-provider=google]').click();
+  await expect(page.locator('#player-status')).toContainText('Google is connected.');
+  expect(sent!).toEqual({ code: 'c'.repeat(64), browser: expect.stringMatching(/^[0-9a-f]{64}$/) });
+  expect(page.url()).toBe('http://localhost:4173/?back');
+  expect(await token(page)).toBe(own);
+  await expect(page.locator('#connections .connected')).toHaveText('GoogleDisconnect');
+
+  // The account's name is used only when the player asks for it.
+  await expect(page.locator('#name')).toHaveValue('Amber Otter 42');
+  await page.route('**/api/me/name', (route) => {
+    profile.name = route.request().postDataJSON().name;
+    return route.fulfill({ json: { ...profile, connections } });
+  });
+  await page.locator('#suggestion').click();
+  await expect(page.locator('#name')).toHaveValue('Ana Lima');
+  await expect(page.locator('#suggestion')).toBeHidden();
+
+  await page.route('**/api/me/connections/google', (route) => {
+    connections = [];
+    return route.fulfill({ json: { ...profile, connections } });
+  });
+  await page.getByRole('button', { name: 'Disconnect Google' }).click();
+  await expect(page.locator('#player-status')).toHaveText('Google is disconnected.');
+  await expect(page.locator('#sign-out')).toBeHidden();
+});
+
+test('switches to the player behind an account, and signs out', async ({ page }) => {
+  await page.route('**/api/auth/complete', (route) => route.fulfill({ json: {
+    provider: 'x', result: 'merged', token: 'd'.repeat(64), suggestedName: 'Ana',
+    profile: { name: 'Ana', games: 3, best: 7, average: 5, streak: 0, dailyPlayed: false, dailyScore: null, rank: 1, connections: ['x'] },
+  } }));
+  await page.route('**/api/me', (route) => route.abort());
+  await page.route('**/api/me/sign-out', (route) => route.fulfill({ status: 204 }));
+  await page.goto(`/#signin=${'c'.repeat(64)}`);
+  await expect(page.locator('#player-status')).toHaveText('Welcome back, Ana. The results from this browser were added to your player.');
+  await expect(page.locator('#suggestion')).toBeHidden();
+  expect(await token(page)).toBe('d'.repeat(64));
+  await page.locator('#sign-out').click();
+  await expect(page.locator('#player-status')).toHaveText('You are signed out on this device.');
+  expect(await token(page)).toBeNull();
+});
+
+test('refuses a sign-in that was not started here', async ({ page }) => {
+  await page.goto(`/#signin=${'c'.repeat(64)}`);
+  await expect(page.locator('#player-error')).toHaveText('This sign-in has expired. Try again.');
+  expect(page.url()).toBe('http://localhost:4173/');
 });
 
 const LINK = 'https://kthesword.github.io/afterglow/';

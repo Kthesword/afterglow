@@ -21,8 +21,10 @@ export function errorResponse(error: HttpError): Response {
   return json(body, error.status, error.headers);
 }
 
-/** Reads a small JSON object, stopping as soon as the body passes the limit. */
-export async function readJson(request: Request, maxBytes: number): Promise<Record<string, unknown>> {
+/** Reads a small JSON object, stopping as soon as the body passes the limit. `empty` stands in for no body. */
+export async function readJson(
+  request: Request, maxBytes: number, empty?: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
   const tooLarge = () => new HttpError(413, 'too_large', 'That request is too large.');
   if (Number(request.headers.get('content-length') ?? 0) > maxBytes) throw tooLarge();
 
@@ -41,6 +43,7 @@ export async function readJson(request: Request, maxBytes: number): Promise<Reco
       chunks.push(value);
     }
   }
+  if (size === 0 && empty) return empty;
   const bytes = new Uint8Array(size);
   let offset = 0;
   for (const chunk of chunks) {

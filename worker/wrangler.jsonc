@@ -30,6 +30,8 @@
   "triggers": { "crons": ["17 3 * * *"] },
   "observability": {
     "enabled": true,
+    // Addresses can hold one-time sign-in codes.
+    "redact_query_string": true,
     "logs": { "enabled": true, "head_sampling_rate": 1 },
     "traces": { "enabled": true, "head_sampling_rate": 0.05 }
   }

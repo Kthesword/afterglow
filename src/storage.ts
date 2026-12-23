@@ -17,12 +17,14 @@ export interface Saved {
   games: number;
   token: string | null;
   pending: PendingRun[];
+  /** Proves that a sign-in coming back was started here. */
+  signIn: string | null;
 }
 
 const KEY = 'afterglow';
 const DEFAULTS: Saved = {
   sound: true, vibration: true, calm: null, mode: 'classic',
-  best: { classic: 0, relaxed: 0 }, games: 0, token: null, pending: [],
+  best: { classic: 0, relaxed: 0 }, games: 0, token: null, pending: [], signIn: null,
 };
 
 function read(): Saved {

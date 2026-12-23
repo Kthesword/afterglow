@@ -91,8 +91,12 @@ describe('players', () => {
 
   it('picks a new name', async () => {
     const { token } = await signUp();
-    const profile = await (await call('/api/me/name', { method: 'POST', token })).json<Profile>();
-    expect(await (await call('/api/me', { token })).json<Profile>()).toEqual(profile);
+    // Browsers send an empty body rather than none.
+    for (const body of [undefined, '']) {
+      const response = await call('/api/me/name', { method: 'POST', token, body });
+      expect(response.status).toBe(200);
+      expect(await (await call('/api/me', { token })).json<Profile>()).toEqual(await response.json());
+    }
   });
 
   it('deletes everything about a player', async () => {

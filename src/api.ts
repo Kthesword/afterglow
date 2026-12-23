@@ -1,5 +1,5 @@
 import type {
-  ApiError, Board, FinishedRun, Leaderboard, NewPlayer, Profile, StartedRun, Stats,
+  ApiError, Board, FinishedRun, Leaderboard, NewPlayer, Profile, Provider, SignedIn, StartedRun, Stats,
 } from '../shared/api';
 import type { Mode } from '../shared/engine';
 import { save, saved } from './storage';
@@ -56,7 +56,44 @@ function ensurePlayer(): Promise<void> {
 export const getStats = () => send<Stats>('/api/stats');
 export const getLeaderboard = (board: Board) => send<Leaderboard>(`/api/leaderboard?board=${board}`);
 export const getProfile = () => send<Profile>('/api/me');
-export const rename = () => send<Profile>('/api/me/name', 'POST');
+/** Saves a typed name, or picks a random one. */
+export const rename = (name?: string) =>
+  asPlayer(() => send<Profile>('/api/me/name', 'POST', name === undefined ? undefined : { name }));
+
+export const getProviders = () => send<Provider[]>('/api/auth');
+
+/** Returns the address of the service to continue at. */
+export async function startSignIn(provider: Provider): Promise<string> {
+  const browser = Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, '0')).join('');
+  const { url } = await send<{ url: string }>(`/api/auth/${provider}/start`, 'POST', { browser });
+  saved.signIn = browser;
+  save();
+  return url;
+}
+
+export async function completeSignIn(code: string): Promise<SignedIn> {
+  const browser = saved.signIn ?? '';
+  const complete = () => send<SignedIn>('/api/auth/complete', 'POST', { code, browser });
+  const result = await complete().catch((error: unknown) => {
+    // The player saved here is gone from the server. Its key is now forgotten, so go on without it.
+    if (error instanceof Refused && error.status === 401) return complete();
+    throw error;
+  });
+  saved.signIn = null;
+  if (result.token) saved.token = result.token;
+  save();
+  return result;
+}
+
+export const disconnect = (provider: Provider) => send<Profile>(`/api/me/connections/${provider}`, 'DELETE');
+
+export async function signOut(): Promise<void> {
+  await deliverPending();
+  await send<void>('/api/me/sign-out', 'POST');
+  saved.token = null;
+  saved.pending = [];
+  save();
+}
 
 export async function forget(): Promise<void> {
   await send<void>('/api/me', 'DELETE');
@@ -65,19 +102,20 @@ export async function forget(): Promise<void> {
   save();
 }
 
-export async function startRun(mode: Mode): Promise<StartedRun> {
-  const start = async () => {
-    await ensurePlayer();
-    return send<StartedRun>('/api/runs', 'POST', { mode }, 5000);
-  };
+/** Does something that needs a player, creating one first if there is none yet. */
+async function asPlayer<T>(action: () => Promise<T>): Promise<T> {
+  await ensurePlayer();
   try {
-    return await start();
+    return await action();
   } catch (error) {
     // The saved player no longer exists on the server: sign up again, once.
-    if (error instanceof Refused && error.status === 401) return start();
-    throw error;
+    if (!(error instanceof Refused && error.status === 401)) throw error;
+    await ensurePlayer();
+    return action();
   }
 }
+
+export const startRun = (mode: Mode) => asPlayer(() => send<StartedRun>('/api/runs', 'POST', { mode }, 5000));
 
 /** Hands in a run. If the server cannot be reached, it is kept and sent later. */
 export async function finishRun(runId: string, taps: string): Promise<FinishedRun> {

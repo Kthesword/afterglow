@@ -1,6 +1,8 @@
 import { type Board, BOARDS } from '../../shared/api';
 import { MAX_TAPS, isMode } from '../../shared/engine';
 import { HttpError, errorResponse, isAllowedOrigin, json, preflight, readJson, withCors } from './http';
+import * as accounts from './accounts';
+import { availableProviders, isProvider } from './providers';
 import * as store from './store';
 
 export { Presence } from './presence';
@@ -42,9 +44,11 @@ async function route(request: Request, env: Env, url: URL): Promise<Response> {
       }
       return presence(env).fetch(request);
     }
-    case 'POST /api/players':
+    case 'POST /api/players': {
       await limit(env.SIGNUP_LIMIT, address);
-      return json(await store.createPlayer(db, now), 201);
+      const { token, player } = await store.createPlayer(db, now);
+      return json({ token, profile: await store.getProfile(db, player, now) }, 201);
+    }
 
     case 'GET /api/me':
       return json(await store.getProfile(db, await store.authenticate(db, request), now));
@@ -53,8 +57,24 @@ async function route(request: Request, env: Env, url: URL): Promise<Response> {
       await store.deletePlayer(db, await store.authenticate(db, request));
       return new Response(null, { status: 204 });
 
-    case 'POST /api/me/name':
-      return json(await store.renamePlayer(db, await store.authenticate(db, request), now));
+    case 'POST /api/me/name': {
+      const player = await store.authenticate(db, request);
+      // Without a body, a random name is picked.
+      const { name } = await readJson(request, 512, {});
+      return json(await store.renamePlayer(db, player, name, now));
+    }
+    case 'POST /api/me/sign-out':
+      await accounts.signOut(db, await store.authenticate(db, request), request);
+      return new Response(null, { status: 204 });
+
+    case 'GET /api/auth':
+      return json(availableProviders(env));
+
+    case 'POST /api/auth/complete': {
+      const player = request.headers.has('authorization') ? await store.authenticate(db, request) : null;
+      const { code, browser } = await readJson(request, 512);
+      return json(await accounts.completeSignIn(db, player, code, browser, now));
+    }
 
     case 'GET /api/leaderboard': {
       const board = url.searchParams.get('board') ?? 'all';
@@ -78,6 +98,26 @@ async function route(request: Request, env: Env, url: URL): Promise<Response> {
     const { taps } = await readJson(request, MAX_TAPS + 64);
     if (typeof taps !== 'string') throw new HttpError(400, 'bad_taps', 'Send the taps as text.');
     return json(await store.finishRun(db, player, finish[1]!, taps, now));
+  }
+
+  const auth = /^(GET|POST) \/api\/auth\/([a-z]+)\/(start|callback)$/.exec(endpoint);
+  if (auth && isProvider(auth[2]!)) {
+    if (auth[1] === 'GET' && auth[3] === 'callback') return accounts.finishAtService(env, url, auth[2], now);
+    if (auth[1] === 'POST' && auth[3] === 'start') {
+      await limit(env.SIGNUP_LIMIT, `auth:${address}`);
+      const origin = request.headers.get('origin');
+      if (!isAllowedOrigin(origin, env.ALLOWED_ORIGINS)) throw new HttpError(403, 'origin', 'This address only serves the game.');
+      const { browser } = await readJson(request, 512);
+      // Development copies of the game get their players back too.
+      const returnTo = new URL(env.GAME_URL).origin === origin ? env.GAME_URL : `${origin}/`;
+      return json(await accounts.startSignIn(env, url, auth[2], browser, returnTo, now));
+    }
+  }
+  const connection = /^DELETE \/api\/me\/connections\/([a-z]+)$/.exec(endpoint);
+  if (connection && isProvider(connection[1]!)) {
+    const player = await store.authenticate(db, request);
+    await accounts.disconnect(db, player, connection[1]);
+    return json(await store.getProfile(db, player, now));
   }
   throw new HttpError(404, 'not_found', 'There is nothing at this address.');
 }
@@ -111,7 +151,9 @@ export default {
   },
 
   async scheduled(_event, env): Promise<void> {
-    const removed = await store.removeStaleRuns(env.DB, Date.now());
-    console.log(JSON.stringify({ message: 'removed stale runs', removed }));
+    const now = Date.now();
+    const runs = await store.removeStaleRuns(env.DB, now);
+    const signIns = await accounts.removeExpiredSignIns(env.DB, now);
+    console.log(JSON.stringify({ message: 'nightly cleanup', runs, signIns }));
   },
 } satisfies ExportedHandler<Env>;
